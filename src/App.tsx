@@ -1312,17 +1312,17 @@ function App() {
                   <table>
                     <thead>
                       <tr>
-                        {(currentModule?.columns || []).map(c => (
-                          <th key={c}>{pretty(c)}</th>
+                        {(['animals', 'health'].includes(active) ? ['photo', ...(currentModule?.columns || [])] : (currentModule?.columns || [])).map(c => (
+                          <th key={c}>{c === 'photo' ? 'Photo' : pretty(c)}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
                       {visibleRows.map(r => (
                         <tr key={r.id}>
-                          {(currentModule?.columns || []).map(c => (
+                          {(['animals', 'health'].includes(active) ? ['photo', ...(currentModule?.columns || [])] : (currentModule?.columns || [])).map(c => (
                             <td key={c}>
-                              {c === 'amount' ||
+                              {c === 'photo' ? (r.photo_path ? <PrivateImage path={r.photo_path} alt="Record attachment"/> : '—') : c === 'amount' ||
                               c === 'unit_price' ||
                               c === 'total_amount' ||
                               c === 'cost' ? (
