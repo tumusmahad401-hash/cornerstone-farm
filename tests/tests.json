@@ -1,0 +1,67 @@
+[
+  {
+    "name": "Create account, sign in and initialize a farm workspace",
+    "sanity": true,
+    "viewport": "desktop",
+    "covers": [
+      "Supabase authentication",
+      "farm workspace creation",
+      "owner membership and private farm access"
+    ],
+    "description": "Verifies a new farm owner can authenticate and create a private farm workspace.",
+    "steps": [
+      "Create an account with a valid email and password and complete email confirmation if required",
+      "Sign in and enter the farm setup details",
+      "Create the farm workspace and open the overview"
+    ],
+    "expected": "The farm overview opens with the newly created farm name and the owner can see the farm workspace."
+  },
+  {
+    "name": "Register livestock and retain it after reload",
+    "viewport": "desktop",
+    "covers": [
+      "livestock create/read",
+      "species and tag validation",
+      "farm-scoped database persistence"
+    ],
+    "description": "Verifies a farm owner can register an animal and find the saved record after returning to the livestock page.",
+    "steps": [
+      "Open Livestock and add a cattle record with a unique tag, breed, sex and date of birth",
+      "Save the record",
+      "Refresh the app and return to Livestock"
+    ],
+    "expected": "The animal appears in the livestock table after reload with its saved tag, species, breed and status."
+  },
+  {
+    "name": "Record milk production and add a finance transaction on mobile",
+    "viewport": "mobile",
+    "covers": [
+      "milk production create/read",
+      "finance income and expense records",
+      "responsive mobile workflows"
+    ],
+    "description": "Verifies core daily farm records can be entered and retained on a mobile viewport.",
+    "steps": [
+      "Open Milk production and save a dated milk collection with litres and session",
+      "Open Finance and save an income transaction with category, description and amount",
+      "Refresh each page and verify both entries"
+    ],
+    "expected": "Both entries remain visible in their respective lists and the mobile forms and tables remain usable."
+  },
+  {
+    "name": "Validate required fields and keep farm records private",
+    "viewport": "desktop",
+    "covers": [
+      "required field validation",
+      "row-level security private farm data",
+      "unauthenticated access denial"
+    ],
+    "description": "Verifies required animal fields are enforced and farm data is not accessible without an authenticated farm membership.",
+    "steps": [
+      "Open Livestock and submit the add form without an animal tag or species",
+      "Verify the browser blocks the incomplete form",
+      "Sign out and attempt to access the farm records"
+    ],
+    "expected": "The incomplete form is rejected and signed-out users are returned to the sign-in screen without seeing farm records."
+  }
+]
