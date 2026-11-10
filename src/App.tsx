@@ -28,6 +28,9 @@ import {
   X,
   ArrowUpRight,
   TrendingUp,
+  Image as ImageIcon,
+  Upload,
+  Trash2,
 } from 'lucide-react';
 
 const supabase: SupabaseClient = createClient(
@@ -304,6 +307,7 @@ const nav = [
   { key: 'finance', label: 'Finance', icon: CircleDollarSign },
   { key: 'sales', label: 'Sales', icon: ShoppingBag },
   { key: 'staff', label: 'Team', icon: Users },
+  { key: 'gallery', label: 'Farm gallery', icon: ImageIcon },
 ];
 
 const today = new Date().toISOString().slice(0, 10);
@@ -505,6 +509,10 @@ function App() {
   const [farmName, setFarmName] = useState('Cornerstone Integrated Farm');
   const [farmLocation, setFarmLocation] = useState('Uganda');
   const [profile, setProfile] = useState<Row | null>(null);
+  const [galleryRows, setGalleryRows] = useState<Row[]>([]);
+  const [galleryCategory, setGalleryCategory] = useState('general');
+  const [galleryCaption, setGalleryCaption] = useState('');
+  const [galleryBusy, setGalleryBusy] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -572,6 +580,23 @@ function App() {
     setSaving(false);
   }
 
+  async function refreshGallery() {
+    if (!farm) return;
+    const { data } = await supabase.from('farm_images').select('*').eq('farm_id', farm.id).order('created_at', { ascending: false });
+    setGalleryRows(data || []);
+  }
+
+  async function uploadPrivateImage(file: File, folder: string) {
+    if (!farm || !session?.user) throw new Error('Sign in and select a farm first.');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Choose a JPG, PNG or WebP image.');
+    if (file.size > 5 * 1024 * 1024) throw new Error('Image must be 5 MB or smaller.');
+    const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const path = `${farm.id}/${folder}/${crypto.randomUUID()}.${extension}`;
+    const { error: uploadError } = await supabase.storage.from('farm-private-images').upload(path, file, { contentType: file.type, upsert: false });
+    if (uploadError) throw uploadError;
+    return path;
+  }
+
   async function refresh() {
     if (!farm) return;
     const keys = modules.map(m => m.key);
@@ -601,7 +626,7 @@ function App() {
     setAllAnimals(next.animals || []);
   }
   useEffect(() => {
-    if (farm) refresh();
+    if (farm) { refresh(); refreshGallery(); }
   }, [farm]);
 
   const currentModule = modules.find(m => m.key === active);
@@ -664,17 +689,67 @@ function App() {
     }
     if (active === 'milk') payload.recorded_by = session.user.id;
     if (active === 'finance') payload.created_by = session.user.id;
-    const { error: insertError } = await supabase
+    const imageFile = form.get('record_image');
+    const { data: inserted, error: insertError } = await supabase
       .from(currentModule.table)
-      .insert(payload);
+      .insert(payload)
+      .select('id')
+      .single();
     if (insertError) {
       setError(insertError.message);
       setSaving(false);
       return;
     }
+    if (imageFile instanceof File && imageFile.size > 0 && ['animals', 'health'].includes(active)) {
+      try {
+        const path = await uploadPrivateImage(imageFile, active);
+        const { error: pathError } = await supabase.from(currentModule.table).update({ photo_path: path }).eq('id', inserted.id).eq('farm_id', farm.id);
+        if (pathError) throw pathError;
+      } catch (imageError: any) {
+        setError(`Record saved, but its image could not be attached: ${imageError.message || 'Upload failed'}`);
+        setSaving(false);
+        await refresh();
+        return;
+      }
+    }
     setSaving(false);
     setModal(false);
     await refresh();
+  }
+
+  async function uploadGalleryImage(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const file = (new FormData(form).get('gallery_image')) as File;
+    if (!file || !file.size) { setError('Choose an image to upload.'); return; }
+    setGalleryBusy(true); setError('');
+    try {
+      const path = await uploadPrivateImage(file, 'gallery');
+      const { error: rowError } = await supabase.from('farm_images').insert({ farm_id: farm.id, category: galleryCategory, file_path: path, caption: galleryCaption.trim() || null, created_by: session.user.id });
+      if (rowError) { await supabase.storage.from('farm-private-images').remove([path]); throw rowError; }
+      setGalleryCaption(''); form.reset(); await refreshGallery();
+    } catch (uploadError: any) { setError(uploadError.message || 'Image upload failed.'); }
+    finally { setGalleryBusy(false); }
+  }
+
+  async function deleteGalleryImage(item: Row) {
+    if (!window.confirm('Delete this image permanently?')) return;
+    const { error: rowError } = await supabase.from('farm_images').delete().eq('id', item.id).eq('farm_id', farm.id);
+    if (rowError) { setError(rowError.message); return; }
+    await supabase.storage.from('farm-private-images').remove([item.file_path]);
+    await refreshGallery();
+  }
+
+  async function updateFarmPhoto(file?: File) {
+    if (!file) return;
+    setSaving(true); setError('');
+    try {
+      const path = await uploadPrivateImage(file, 'profile');
+      const { error: updateError } = await supabase.from('farms').update({ photo_path: path }).eq('id', farm.id);
+      if (updateError) throw updateError;
+      setFarm({ ...farm, photo_path: path });
+    } catch (photoError: any) { setError(photoError.message || 'Could not upload farm photo.'); }
+    finally { setSaving(false); }
   }
 
   if (loading)
@@ -756,7 +831,7 @@ function App() {
           </button>
         </div>
         <div className="farm-switch">
-          <div className="farm-avatar">C</div>
+          <div className="farm-avatar">{farm.photo_path ? <PrivateImage path={farm.photo_path} alt="Farm" /> : 'C'}</div>
           <div>
             <strong>{farm.name}</strong>
             <small>{farm.location || 'Uganda'} · UGX</small>
@@ -1097,6 +1172,22 @@ function App() {
                 </button>
               </div>
             </>
+          ) : active === 'gallery' ? (
+            <>
+              <div className="page-heading"><div><span className="eyebrow">FARM MEDIA</span><h1>Farm gallery</h1><p className="muted">Private photos for livestock, veterinary care, facilities and farm activities.</p></div></div>
+              <section className="panel gallery-upload-panel">
+                <form onSubmit={uploadGalleryImage} className="gallery-upload-form">
+                  <label>Choose image<input name="gallery_image" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
+                  <label>Category<select value={galleryCategory} onChange={e => setGalleryCategory(e.target.value)}><option value="general">General</option><option value="livestock">Livestock</option><option value="veterinary">Veterinary</option><option value="facilities">Facilities</option><option value="equipment">Equipment</option><option value="crops">Crops</option></select></label>
+                  <label>Caption (optional)<input value={galleryCaption} onChange={e => setGalleryCaption(e.target.value)} placeholder="Describe this photo" /></label>
+                  <button className="primary-btn" disabled={galleryBusy}><Upload size={16}/>{galleryBusy ? 'Uploading…' : 'Upload photo'}</button>
+                </form>
+                <p className="muted">JPG, PNG or WebP · Maximum 5 MB · Private to your farm members</p>
+                {error && <div className="notice">{error}</div>}
+              </section>
+              <div className="gallery-grid">{galleryRows.map(item => <article className="gallery-card" key={item.id}><PrivateImage path={item.file_path} alt={item.caption || item.category}/><div className="gallery-card-meta"><span className="status good">{pretty(item.category)}</span><button className="icon-btn" title="Delete image" onClick={() => deleteGalleryImage(item)}><Trash2 size={15}/></button><p>{item.caption || 'No caption'}</p><small>{new Date(item.created_at).toLocaleDateString('en-UG')}</small></div></article>)}</div>
+              {!galleryRows.length && <div className="empty-state"><div className="empty-icon"><ImageIcon size={25}/></div><h3>Your gallery is empty</h3><p>Upload your first farm photo above.</p></div>}
+            </>
           ) : active === 'settings' ? (
             <>
               <div className="page-heading">
@@ -1111,6 +1202,7 @@ function App() {
               <div className="settings-grid">
                 <section className="panel settings-panel">
                   <h3>Farm profile</h3>
+                  <div className="farm-profile-photo">{farm.photo_path ? <PrivateImage path={farm.photo_path} alt="Farm profile"/> : <ImageIcon size={26}/>}<label className="outline-btn"><Upload size={15}/> {farm.photo_path ? 'Change photo' : 'Upload farm photo'}<input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e => updateFarmPhoto(e.target.files?.[0])}/></label></div>
                   <p className="muted">
                     Your workspace details and reporting currency.
                   </p>
@@ -1357,6 +1449,7 @@ function App() {
                   </label>
                 ))}
               </div>
+              {['animals', 'health'].includes(active) && <label className="record-image-field span-two">Photo attachment (optional)<input name="record_image" type="file" accept="image/jpeg,image/png,image/webp" /><small>JPG, PNG or WebP · Maximum 5 MB</small></label>}
               {error && <div className="notice">{error}</div>}
               <div className="modal-actions">
                 <button
@@ -1376,6 +1469,17 @@ function App() {
       )}
     </div>
   );
+}
+
+function PrivateImage({ path, alt }: { path: string; alt: string }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    let alive = true;
+    supabase.storage.from('farm-private-images').createSignedUrl(path, 60 * 60)
+      .then(({ data, error }) => { if (alive && !error) setUrl(data.signedUrl); });
+    return () => { alive = false; };
+  }, [path]);
+  return url ? <img src={url} alt={alt} loading="lazy"/> : <div className="private-image-loading"><ImageIcon size={18}/></div>;
 }
 
 function Stat({
